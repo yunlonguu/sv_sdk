@@ -92,6 +92,7 @@ static void *sjpg_calloc_wrap(size_t count, size_t size)
 
 #ifdef USING_JPEG_DEC
     #include "jpeg_dec.h"
+    #include "mem_map.h"
 #endif /* USING_JPEG_DEC */
 
 /**
@@ -872,8 +873,6 @@ static lv_res_t lv_jpeg_decode(lv_img_decoder_dsc_t *dsc, uint8_t *jpeg_data, ui
     dsc->img_data = NULL;
     dsc->img_data_size = 0;
 
-    rt_kprintf("%s: jpg_data %p data_size %d\n", __func__, jpeg_data, data_size);
-
     if (!jpeg_data || jpeg_data_len == 0U)
     {
         return LV_RES_INV;
@@ -920,7 +919,6 @@ static lv_res_t lv_jpeg_decode(lv_img_decoder_dsc_t *dsc, uint8_t *jpeg_data, ui
     }
 
     ret = jpeg_decode2(jpeg_data, jpeg_data_len, decode_format, decode_buf, decode_buf_size);
-
     jpeg_decode_deinit();
 
     if ((uint32_t)ret != jpeg_data_len)
@@ -983,13 +981,20 @@ static lv_res_t decoder_open(lv_img_decoder_t *decoder, lv_img_decoder_dsc_t *ds
             return LV_RES_INV;
         }
 
+        /* The decoder can read suitably aligned PSRAM directly. */
+        const uintptr_t src = (uintptr_t)img_dsc->data;
+        if ((src & 63U) == 0U && src >= PSRAM_BASE &&
+                src - PSRAM_BASE <= PSRAM_SIZE &&
+                img_dsc->data_size <= PSRAM_SIZE - (src - PSRAM_BASE))
+        {
+            return lv_jpeg_decode(dsc, (uint8_t *)img_dsc->data, img_dsc->data_size);
+        }
+
         uint8_t *data = (uint8_t *)jpeg_aligned_malloc(dsc, img_dsc->data_size);
         if (!data) return LV_RES_INV;
 
         memcpy(data, img_dsc->data, img_dsc->data_size);
-
         lv_ret = lv_jpeg_decode(dsc, data, img_dsc->data_size);
-
         jpeg_aligned_free(data);
 
         return lv_ret;
